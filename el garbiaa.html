@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مدارس محافظة الغربية</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+  :root { --bg:#f3f5f9; --card:#fff; --text:#1f2937; --muted:#6b7280; --pub:#2563eb; --pri:#f97316; --other:#6b7280; --border:#e5e7eb; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Tahoma, "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--text); }
+  header { background:linear-gradient(135deg,#1e3a8a,#2563eb); color:#fff; padding:18px 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; }
+  header h1 { margin:0; font-size:22px; }
+  header label.upload { background:rgba(255,255,255,.18); padding:8px 14px; border-radius:8px; cursor:pointer; font-size:14px; }
+  header label.upload:hover { background:rgba(255,255,255,.3); }
+  .layout { display:grid; grid-template-columns: 260px 1fr; gap:16px; padding:16px 24px; }
+  aside, .card { background:var(--card); border-radius:12px; padding:16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  aside h3 { margin:0 0 8px; font-size:15px; }
+  aside .group { margin-bottom:18px; }
+  aside label.opt { display:flex; align-items:center; gap:8px; padding:4px 0; font-size:14px; cursor:pointer; }
+  aside input[type=text] { width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:8px; font-family:inherit; }
+  button { font-family:inherit; cursor:pointer; border:0; border-radius:8px; padding:8px 14px; background:#1e3a8a; color:#fff; font-size:14px; }
+  button.light { background:#e5e7eb; color:var(--text); }
+  .kpis { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-bottom:16px; }
+  .kpi { background:var(--card); border-radius:12px; padding:14px 16px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  .kpi .n { font-size:28px; font-weight:700; }
+  .kpi .l { color:var(--muted); font-size:13px; }
+  #map { height:480px; border-radius:10px; direction:ltr; }
+  .legend { display:flex; gap:16px; font-size:13px; margin-top:8px; color:var(--muted); }
+  .dot { display:inline-block; width:11px; height:11px; border-radius:50%; margin-left:5px; vertical-align:middle; }
+  .charts { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:16px 0; }
+  .charts .card { height:300px; position:relative; }
+  .charts canvas { max-height:260px; }
+  .charts h4 { margin:0 0 6px; font-size:14px; }
+  .card h2 { margin:0 0 12px; font-size:16px; }
+  .tablewrap { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { padding:9px 10px; text-align:right; border-bottom:1px solid var(--border); }
+  th { background:#f9fafb; position:sticky; top:0; }
+  tr:hover td { background:#f3f6ff; cursor:pointer; }
+  .badge { padding:2px 9px; border-radius:20px; font-size:12px; color:#fff; }
+  .empty { text-align:center; color:var(--muted); padding:24px; }
+  @media (max-width: 900px) { .layout { grid-template-columns:1fr; } .kpis { grid-template-columns:repeat(2,1fr); } .charts { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏫 لوحة بيانات مدارس محافظة الغربية</h1>
+  <label class="upload">📂 رفع ملف Excel آخر<input id="file" type="file" accept=".xlsx,.xls" hidden></label>
+</header>
+
+<div class="layout">
+  <aside>
+    <div class="group"><h3>🔎 بحث بالاسم</h3><input id="search" type="text" placeholder="اكتب اسم المدرسة..."></div>
+    <div class="group"><h3>نوع المدرسة</h3><div id="typeFilters"></div></div>
+    <div class="group"><h3>المرحلة التعليمية</h3><div id="stageFilters"></div></div>
+    <button class="light" id="reset">إعادة ضبط الفلاتر</button>
+  </aside>
+
+  <main>
+    <div class="kpis" id="kpis"></div>
+
+    <div class="card">
+      <h2>🗺️ خريطة المدارس</h2>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <button class="light" id="fitGov">🎯 المحافظة كاملة</button>
+        <button class="light" id="fitSch">📍 تركيز على المدارس</button>
+      </div>
+      <div id="map"></div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--pub)"></i>عام</span>
+        <span><i class="dot" style="background:var(--pri)"></i>خاص</span>
+        <span><i class="dot" style="background:var(--other)"></i>غير محدد</span>
+        <span><i class="dot" style="background:#86efac;border:2px dashed #15803d;width:16px;height:11px;border-radius:3px"></i>حدود محافظة الغربية</span>
+      </div>
+    </div>
+
+    <div class="charts">
+      <div class="card"><h4>عام vs خاص</h4><canvas id="chType"></canvas></div>
+      <div class="card"><h4>المدارس حسب المرحلة</h4><canvas id="chStage"></canvas></div>
+      <div class="card"><h4>المرحلة × النوع</h4><canvas id="chCross"></canvas></div>
+    </div>
+
+    <div class="card">
+      <h2>📋 قائمة المدارس <span id="count" style="color:var(--muted);font-weight:normal;font-size:13px"></span></h2>
+      <div style="margin-bottom:10px"><button id="csv">⬇️ تحميل CSV</button></div>
+      <div class="tablewrap"><table><thead><tr><th>#</th><th>اسم المدرسة</th><th>النوع</th><th>المرحلة</th><th>تفاصيل المرحلة</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+// ====== البيانات (من ملف الإكسيل) ======
+const RAW = [
+  {"id": 1, "name": "Gharbia STEM", "type": "Public", "stage": "Secondary", "lon": 31.016906, "lat": 30.771642},
+  {"id": 2, "name": "smart language school", "type": "Praivate", "stage": "Language school", "lon": 31.011281, "lat": 30.798972},
+  {"id": 3, "name": "Family School", "type": "praivate", "stage": "Fencing school", "lon": 31.010422, "lat": 30.827225},
+  {"id": 4, "name": "Glory International School", "type": "praivate", "stage": "International school", "lon": 31.014497, "lat": 30.869461},
+  {"id": 5, "name": "Al-Zayadia for Basic Education", "type": "Public", "stage": "Elementary-School", "lon": 31.03335, "lat": 30.874719},
+  {"id": 6, "name": "Madrasa Al-Waseetah Al-Gharbiyah", "type": "Public", "stage": "Elementary school", "lon": 31.033472, "lat": 30.875347},
+  {"id": 7, "name": "Hajja Bothaina Ezbet Nazif School", "type": "Public", "stage": "Primary school", "lon": 31.029186, "lat": 30.858103},
+  {"id": 8, "name": "Ezbet Nazif Primary Institute", "type": "Public", "stage": "Primary schoo", "lon": 31.027925, "lat": 30.861678}
+];
+
+// ====== حدود محافظة الغربية (من ملف الشيب) ======
+const GHARBIA = {"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[31.2198,31.1454],[31.2178,31.1529],[31.2135,31.1552],[31.1994,31.1522],[31.1923,31.1535],[31.1919,31.1577],[31.1712,31.1596],[31.1459,31.1391],[31.1432,31.1393],[31.0852,31.1518],[31.0767,31.1475],[31.0728,31.1488],[31.0607,31.163],[31.0575,31.1624],[31.0549,31.16],[31.052,31.1305],[31.0566,31.0993],[31.0515,31.0834],[31.047,31.0779],[31.0503,31.0765],[31.052,31.0722],[31.0471,31.0724],[31.0436,31.0647],[31.0328,31.0553],[31.0236,31.0348],[31.0162,31.036],[31.0045,31.0436],[30.9991,31.0443],[30.9905,31.0402],[30.9791,31.0449],[30.9705,31.0376],[30.9619,31.0454],[30.947,31.051],[30.939,31.0483],[30.9296,31.0355],[30.9206,31.0365],[30.9093,31.0295],[30.9096,31.0165],[30.906,31.0166],[30.9044,31.0113],[30.8973,31.0207],[30.8806,31.0162],[30.872,31.0221],[30.8686,31.0214],[30.8676,31.0301],[30.8523,31.027],[30.8529,31.0107],[30.845,31.0162],[30.8306,31.0144],[30.8204,31.0194],[30.7983,31.014],[30.7911,31.0356],[30.7846,31.0437],[30.7703,31.0396],[30.7639,31.0437],[30.7606,31.042],[30.7617,31.0324],[30.7529,31.0268],[30.7561,31.0247],[30.7368,31.0106],[30.7446,31.0087],[30.7573,30.9989],[30.7552,30.9883],[30.7431,30.9781],[30.7433,30.9721],[30.7557,30.9571],[30.7783,30.9426],[30.7802,30.9296],[30.7726,30.916],[30.7639,30.9116],[30.76,30.9068],[30.7519,30.8931],[30.7508,30.8864],[30.7562,30.883],[30.7807,30.8776],[30.7879,30.8694],[30.7786,30.8478],[30.7602,30.8324],[30.7583,30.8271],[30.7591,30.8237],[30.7678,30.8205],[30.7929,30.8331],[30.8038,30.8299],[30.8065,30.8244],[30.8031,30.8199],[30.7904,30.8141],[30.7662,30.796],[30.7517,30.7816],[30.7496,30.7733],[30.7528,30.7655],[30.7586,30.7616],[30.7747,30.7664],[30.7816,30.7655],[30.7866,30.7628],[30.7913,30.7539],[30.7907,30.7481],[30.785,30.7394],[30.7583,30.7279],[30.7571,30.7229],[30.7591,30.7177],[30.7674,30.7132],[30.7686,30.7094],[30.778,30.7018],[30.7899,30.6958],[30.7936,30.7048],[30.7966,30.7047],[30.7977,30.7085],[30.8014,30.7093],[30.8004,30.7125],[30.8035,30.7175],[30.813,30.7177],[30.8149,30.7216],[30.8131,30.7315],[30.8161,30.7354],[30.822,30.7339],[30.8212,30.7236],[30.824,30.7221],[30.8246,30.7182],[30.8338,30.7194],[30.8406,30.7162],[30.8461,30.7178],[30.846,30.7267],[30.85,30.728],[30.85,30.7339],[30.8544,30.7346],[30.8589,30.7326],[30.8609,30.7226],[30.8685,30.7162],[30.8839,30.7184],[30.8817,30.7231],[30.884,30.7247],[30.8941,30.7238],[30.893,30.7337],[30.8851,30.7367],[30.8926,30.7393],[30.9024,30.7378],[30.9121,30.7396],[30.9172,30.7373],[30.9195,30.7382],[30.9209,30.7461],[30.9311,30.7492],[30.9416,30.744],[30.948,30.7464],[30.951,30.7443],[30.9553,30.7373],[30.965,30.7293],[30.9609,30.718],[30.9623,30.7169],[30.9691,30.7275],[30.9779,30.7238],[30.9742,30.7113],[30.9843,30.7033],[30.9992,30.7135],[31.0082,30.713],[31.0095,30.7088],[31.0221,30.7035],[31.0314,30.7073],[31.0478,30.7051],[31.0528,30.7123],[31.0593,30.7162],[31.0685,30.7153],[31.0692,30.696],[31.0727,30.6924],[31.0886,30.6881],[31.0914,30.685],[31.0924,30.6823],[31.084,30.6736],[31.0867,30.6663],[31.0938,30.6679],[31.0945,30.6713],[31.0983,30.6737],[31.1016,30.6723],[31.1019,30.6678],[31.1088,30.6683],[31.1141,30.6716],[31.1236,30.6654],[31.1364,30.6706],[31.145,30.6706],[31.1829,30.6562],[31.1967,30.6441],[31.1924,30.6393],[31.1788,30.647],[31.1774,30.6433],[31.181,30.6345],[31.1795,30.631],[31.1926,30.6297],[31.1959,30.6325],[31.206,30.6287],[31.2174,30.6189],[31.2172,30.6136],[31.2239,30.6135],[31.2246,30.6009],[31.2273,30.5979],[31.2449,30.5921],[31.2498,30.5812],[31.2558,30.5794],[31.2625,30.5826],[31.2671,30.5929],[31.268,30.6187],[31.2806,30.6451],[31.2815,30.6617],[31.2761,30.6892],[31.2549,30.7174],[31.2594,30.7286],[31.2577,30.7396],[31.2306,30.7559],[31.2403,30.7762],[31.2418,30.7843],[31.238,30.7964],[31.2267,30.815],[31.2228,30.837],[31.2265,30.8417],[31.2485,30.8417],[31.258,30.8488],[31.252,30.8717],[31.2388,30.8803],[31.2495,30.8834],[31.2515,30.8877],[31.2482,30.8935],[31.2385,30.9001],[31.239,30.9038],[31.2588,30.9179],[31.2626,30.9245],[31.2607,30.9368],[31.2465,30.9529],[31.2458,30.9574],[31.2523,30.9641],[31.2747,30.9763],[31.2939,30.982],[31.3,30.9878],[31.3102,31.008],[31.3157,31.0143],[31.3001,31.0366],[31.2955,31.0385],[31.2956,31.0432],[31.2996,31.0459],[31.2969,31.0475],[31.3042,31.0543],[31.296,31.0597],[31.2881,31.0564],[31.2662,31.0562],[31.2623,31.0531],[31.2611,31.0474],[31.2554,31.043],[31.2435,31.046],[31.238,31.0558],[31.217,31.0553],[31.2153,31.0584],[31.2192,31.0785],[31.2176,31.082],[31.2268,31.0854],[31.228,31.089],[31.2377,31.0962],[31.2398,31.1137],[31.2307,31.1227],[31.2374,31.1263],[31.2368,31.1349],[31.2198,31.1454]]]}};
+
+// ====== تنظيف وتصنيف ======
+const clean = s => String(s ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+function normType(v) {
+  v = clean(v).toLowerCase();
+  if (v.startsWith("pub") || v.includes("عام") || v.includes("حكوم")) return "عام";
+  if (v.startsWith("pra") || v.startsWith("pri") || v.includes("خاص")) return "خاص";
+  return "غير محدد";
+}
+function normStage(v) {
+  v = clean(v).toLowerCase();
+  if (/elementary|primary|basic|ابتدائ|اساس|أساس/.test(v)) return "أساسي";
+  if (/prep|middle|اعداد|إعداد/.test(v)) return "إعدادي";
+  if (/secondary|stem|ثانو/.test(v)) return "ثانوي";
+  return "أخرى";   // لغات / دولي / ... إلخ
+}
+const COLORS = { "عام": "#2563eb", "خاص": "#f97316", "غير محدد": "#6b7280" };
+const STAGES = ["أساسي", "إعدادي", "ثانوي", "أخرى"];
+
+let data = [];
+function setData(rows) {
+  data = rows.map((r, i) => ({
+    id: r.id ?? i + 1,
+    name: clean(r.name),
+    type: normType(r.type),
+    stage: normStage(r.stage),
+    stageRaw: clean(r.stage),
+    lat: parseFloat(r.lat), lon: parseFloat(r.lon)
+  })).filter(r => isFinite(r.lat) && isFinite(r.lon));
+  buildFilters();
+  render(true);
+}
+
+// ====== الفلاتر ======
+const $ = id => document.getElementById(id);
+function buildFilters() {
+  const types = [...new Set(data.map(d => d.type))];
+  const stages = STAGES.filter(s => data.some(d => d.stage === s));
+  const mk = (arr, name) => arr.map(v => `<label class="opt"><input type="checkbox" data-f="${name}" value="${v}" checked> ${v}</label>`).join("");
+  $("typeFilters").innerHTML = mk(types, "type");
+  $("stageFilters").innerHTML = mk(stages, "stage");
+  document.querySelectorAll("[data-f]").forEach(el => el.onchange = () => render(true));
+}
+const checked = name => [...document.querySelectorAll(`[data-f=${name}]:checked`)].map(e => e.value);
+function filtered() {
+  const t = checked("type"), s = checked("stage"), q = $("search").value.trim().toLowerCase();
+  return data.filter(d => t.includes(d.type) && s.includes(d.stage) && (!q || d.name.toLowerCase().includes(q)));
+}
+$("search").oninput = () => render(true);
+$("reset").onclick = () => { $("search").value = ""; document.querySelectorAll("[data-f]").forEach(e => e.checked = true); render(true); };
+
+// ====== الخريطة ======
+const map = L.map("map").setView([30.85, 31.0], 10);
+// ====== الخرائط الأساسية (Base maps) - كلها بتشتغل حتى لو فتحت الملف من الجهاز ======
+const baseMaps = {
+  "🗺️ خريطة شوارع": L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png",
+    { maxZoom: 19, subdomains: "abcd", attribution: "&copy; OpenStreetMap &copy; CARTO" }),
+  "⚪ خريطة فاتحة": L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    { maxZoom: 19, subdomains: "abcd", attribution: "&copy; OpenStreetMap &copy; CARTO" }),
+  "🛰️ صور أقمار صناعية": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Tiles &copy; Esri" }),
+  "⛰️ خريطة طبوغرافية": L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+    { maxZoom: 19, attribution: "Tiles &copy; Esri" })
+};
+baseMaps["🗺️ خريطة شوارع"].addTo(map);
+// حدود المحافظة (مش بتستقبل كليك علشان الدبابيس تفضل شغالة)
+const boundary = L.geoJSON(GHARBIA, { interactive: false,
+  style: { color: "#16a34a", weight: 3, fillColor: "#86efac", fillOpacity: 0.15, dashArray: "8 5" } }).addTo(map);
+const fitGovernorate = () => map.fitBounds(boundary.getBounds().pad(0.03));
+fitGovernorate();
+const layer = L.layerGroup().addTo(map);
+L.control.layers(baseMaps, { "حدود المحافظة": boundary, "المدارس": layer }, { collapsed: false }).addTo(map);
+const markers = {};
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function drawMap(rows, fit) {
+  layer.clearLayers();
+  rows.forEach(d => {
+    const m = L.circleMarker([d.lat, d.lon], { radius: 9, color: "#fff", weight: 2, fillColor: COLORS[d.type], fillOpacity: .95 })
+      .bindTooltip(esc(d.name))
+      .bindPopup(`<div dir="rtl" style="font-family:Tahoma;min-width:170px"><b>${esc(d.name)}</b><br>النوع: ${d.type}<br>المرحلة: ${esc(d.stageRaw)}</div>`)
+      .addTo(layer);
+    markers[d.id] = m;
+  });
+}
+function fitSchools() {
+  const rows = filtered();
+  if (rows.length) map.fitBounds(L.latLngBounds(rows.map(d => [d.lat, d.lon])).pad(0.2), { maxZoom: 15 });
+}
+
+// ====== الرسوم البيانية ======
+const charts = {};
+function drawChart(id, cfg) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart($(id), cfg);
+}
+const count = (rows, key) => rows.reduce((a, r) => (a[r[key]] = (a[r[key]] || 0) + 1, a), {});
+const opts = { responsive: true, maintainAspectRatio: false, plugins: { legend: { rtl: true, labels: { font: { family: "Tahoma" } } } },
+  scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
+
+function drawCharts(rows) {
+  const tc = count(rows, "type");
+  drawChart("chType", { type: "doughnut", data: { labels: Object.keys(tc), datasets: [{ data: Object.values(tc), backgroundColor: Object.keys(tc).map(k => COLORS[k]) }] },
+    options: { responsive: true, maintainAspectRatio: false, plugins: opts.plugins } });
+
+  const sc = count(rows, "stage");
+  const st = STAGES.filter(s => sc[s]);
+  drawChart("chStage", { type: "bar", data: { labels: st, datasets: [{ label: "عدد المدارس", data: st.map(s => sc[s]), backgroundColor: "#1e3a8a" }] },
+    options: { ...opts, plugins: { legend: { display: false } } } });
+
+  const types = Object.keys(tc);
+  drawChart("chCross", { type: "bar", data: { labels: st, datasets: types.map(t => ({ label: t, backgroundColor: COLORS[t],
+      data: st.map(s => rows.filter(r => r.stage === s && r.type === t).length) })) }, options: opts });
+}
+
+// ====== الجدول و KPI ======
+function drawKpis(rows) {
+  const n = f => rows.filter(f).length;
+  const items = [["إجمالي المدارس", rows.length], ["مدارس عامة", n(r => r.type === "عام")], ["مدارس خاصة", n(r => r.type === "خاص")],
+    ["أساسي", n(r => r.stage === "أساسي")], ["إعدادي / ثانوي", n(r => r.stage === "إعدادي" || r.stage === "ثانوي")]];
+  $("kpis").innerHTML = items.map(([l, v]) => `<div class="kpi"><div class="n">${v}</div><div class="l">${l}</div></div>`).join("");
+}
+function drawTable(rows) {
+  $("count").textContent = `(${rows.length})`;
+  $("rows").innerHTML = rows.length ? rows.map((d, i) => `<tr data-id="${d.id}"><td>${i + 1}</td><td>${esc(d.name)}</td>
+    <td><span class="badge" style="background:${COLORS[d.type]}">${d.type}</span></td><td>${d.stage}</td><td>${esc(d.stageRaw)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">مفيش مدارس مطابقة للفلاتر الحالية</td></tr>`;
+  document.querySelectorAll("#rows tr[data-id]").forEach(tr => tr.onclick = () => {
+    const m = markers[tr.dataset.id];
+    if (m) { map.setView(m.getLatLng(), 15); m.openPopup(); window.scrollTo({ top: 0, behavior: "smooth" }); }
+  });
+}
+
+function render(fit) {
+  const rows = filtered();
+  drawKpis(rows); drawMap(rows, fit); drawCharts(rows); drawTable(rows);
+}
+
+// ====== تحميل CSV ======
+$("csv").onclick = () => {
+  const rows = filtered();
+  const csv = ["الرقم,اسم المدرسة,النوع,المرحلة,تفاصيل المرحلة,Latitude,Longitude",
+    ...rows.map(d => [d.id, `"${d.name}"`, d.type, d.stage, `"${d.stageRaw}"`, d.lat, d.lon].join(","))].join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8" }));
+  a.download = "gharbia_schools.csv"; a.click();
+};
+
+// ====== رفع ملف إكسيل جديد ======
+$("file").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer());
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+    const get = (r, k) => { const key = Object.keys(r).find(c => clean(c).toLowerCase() === k.toLowerCase()); return key ? r[key] : undefined; };
+    setData(rows.map(r => ({ id: get(r, "ID"), name: get(r, "Education-Name"), type: get(r, "Education-type"),
+      stage: get(r, "Education-Stage"), lon: get(r, "Longitude"), lat: get(r, "Latitude") })));
+  } catch (err) { alert("حصلت مشكلة في قراءة الملف. تأكد إن الأعمدة: ID, Education-Name, Education-type, Education-Stage, Longitude, Latitude"); }
+};
+
+$("fitGov").onclick = fitGovernorate;
+$("fitSch").onclick = fitSchools;
+
+setData(RAW);
+</script>
+</body>
+</html>
